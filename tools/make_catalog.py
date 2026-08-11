@@ -40,6 +40,73 @@ GREEK = {
  'Rho':'Rho','Sig':'Sigma','Tau':'Tau','Ups':'Upsilon','Phi':'Phi',
  'Chi':'Chi','Psi':'Psi','Ome':'Omega'}
 
+GENITIVE = {
+ 'And':'Andromedae','Ant':'Antliae','Aps':'Apodis','Aql':'Aquilae',
+ 'Aqr':'Aquarii','Ara':'Arae','Ari':'Arietis','Aur':'Aurigae','Boo':'Bootis',
+ 'CMa':'Canis Majoris','CMi':'Canis Minoris','CVn':'Canum Venaticorum',
+ 'Cae':'Caeli','Cam':'Camelopardalis','Cap':'Capricorni','Car':'Carinae',
+ 'Cas':'Cassiopeiae','Cen':'Centauri','Cep':'Cephei','Cet':'Ceti',
+ 'Cha':'Chamaeleontis','Cir':'Circini','Cnc':'Cancri','Col':'Columbae',
+ 'Com':'Comae Berenices','CrA':'Coronae Australis','CrB':'Coronae Borealis',
+ 'Crt':'Crateris','Cru':'Crucis','Crv':'Corvi','Cyg':'Cygni',
+ 'Del':'Delphini','Dor':'Doradus','Dra':'Draconis','Equ':'Equulei',
+ 'Eri':'Eridani','For':'Fornacis','Gem':'Geminorum','Gru':'Gruis',
+ 'Her':'Herculis','Hor':'Horologii','Hya':'Hydrae','Hyi':'Hydri',
+ 'Ind':'Indi','LMi':'Leonis Minoris','Lac':'Lacertae','Leo':'Leonis',
+ 'Lep':'Leporis','Lib':'Librae','Lup':'Lupi','Lyn':'Lyncis','Lyr':'Lyrae',
+ 'Men':'Mensae','Mic':'Microscopii','Mon':'Monocerotis','Mus':'Muscae',
+ 'Nor':'Normae','Oct':'Octantis','Oph':'Ophiuchi','Ori':'Orionis',
+ 'Pav':'Pavonis','Peg':'Pegasi','Per':'Persei','Phe':'Phoenicis',
+ 'Pic':'Pictoris','PsA':'Piscis Austrini','Psc':'Piscium','Pup':'Puppis',
+ 'Pyx':'Pyxidis','Ret':'Reticuli','Scl':'Sculptoris','Sco':'Scorpii',
+ 'Sct':'Scuti','Ser':'Serpentis','Sex':'Sextantis','Sge':'Sagittae',
+ 'Sgr':'Sagittarii','Tau':'Tauri','Tel':'Telescopii',
+ 'TrA':'Trianguli Australis','Tri':'Trianguli','Tuc':'Tucanae',
+ 'UMa':'Ursae Majoris','UMi':'Ursae Minoris','Vel':'Velorum','Vir':'Virginis',
+ 'Vol':'Volantis','Vul':'Vulpeculae'}
+
+
+# The names blob is latin-1 and 23 bytes wide, so no superscript characters:
+# the four-and-up ones aren't in latin-1 at all, and the watch fonts can't be
+# relied on for the rest. A plain digit reads the same and always renders.
+
+def expand_con(name):
+    """A few HYG proper names are catalogue designations ending in the
+    constellation abbreviation — '82 G. Eri'. Give them their full tail."""
+    parts = name.split()
+    if len(parts) >= 2 and parts[-1] in GENITIVE:
+        return ' '.join(parts[:-1] + [GENITIVE[parts[-1]]])
+    return name
+
+
+def bayer_flamsteed(bf):
+    """HYG's bf column is fixed width, read from the right: three characters
+    of constellation, one superscript digit, three of Bayer letter, then any
+    Flamsteed number. Splitting on spaces cannot work — the fields run
+    together ('52Tau Cet') and pad out ('61    Cyg') — which is what had Tau
+    Ceti calling itself '52Tau Cet'.
+
+    Bayer wins over Flamsteed where both exist, that being the name people
+    know. Three names in the bubble would outrun the 23-byte field with their
+    genitive spelled out ('Beta Trianguli Australis'); those keep the
+    abbreviation, which is a real way to write them, rather than being
+    truncated a letter short of correct."""
+    if len(bf) < 7:
+        return None
+    con = bf[-3:].strip()
+    sup = bf[-4:-3].strip()
+    bayer = bf[-7:-4].strip()
+    flam = bf[:-7].strip()
+    gen = GENITIVE.get(con)
+    if not gen:
+        return None
+    head = f"{GREEK.get(bayer, bayer)}{sup}" if bayer else flam
+    if not head:
+        return None
+    full = f"{head} {gen}"
+    return full if len(full) <= 23 else f"{head} {con}"
+
+
 # The 88 IAU constellations — HYG stores only the abbreviation; the full
 # names are a closed set, so they ride along in the generated header.
 CON_FULL = {
@@ -68,15 +135,10 @@ CON_FULL = {
 
 def pick_name(r):
     if r['proper']:
-        return r['proper'], 3
-    bf = r['bf'].strip()
-    if bf:
-        parts = bf.split()
-        if len(parts) >= 2:
-            g = GREEK.get(parts[0].rstrip('-0123456789'))
-            if g:
-                return f"{g} {parts[-1]}", 2
-        return bf, 2
+        return expand_con(r['proper'].strip()), 3
+    nm = bayer_flamsteed(r['bf'])
+    if nm:
+        return nm, 2
     if r['gl']:
         gl = r['gl'].strip()
         return (gl if gl.startswith(('GJ', 'Gl', 'NN', 'Wo')) else 'GJ ' + gl), 1
